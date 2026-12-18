@@ -1,0 +1,9 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="InventoryService" type="Application" factoryName="Application">
+    <option name="MAIN_CLASS_NAME" value="com.shopflow.inventory.InventoryServiceApplication" />
+    <module name="inventory-service" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

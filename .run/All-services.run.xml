@@ -1,0 +1,8 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="All services" type="CompoundRunConfigurationType">
+    <toRun name="OrderService" type="Application" />
+    <toRun name="InventoryService" type="Application" />
+    <toRun name="NotificationService" type="Application" />
+    <method v="2" />
+  </configuration>
+</component>

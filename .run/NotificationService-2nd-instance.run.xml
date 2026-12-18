@@ -1,0 +1,12 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="NotificationService (2nd instance :8084)" type="Application" factoryName="Application">
+    <option name="MAIN_CLASS_NAME" value="com.shopflow.notification.NotificationServiceApplication" />
+    <module name="notification-service" />
+    <envs>
+      <env name="SERVER_PORT" value="8084" />
+    </envs>
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

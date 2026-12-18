@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 790" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#333"/>
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c0392b"/>
+    </marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1e8449"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="790" fill="#ffffff"/>
+  <text x="560" y="28" text-anchor="middle" font-size="19" font-weight="bold">ShopFlow — event-driven order processing: architecture</text>
+
+  <!-- Client -->
+  <rect x="470" y="48" width="240" height="46" rx="8" fill="#f4f6f7" stroke="#555"/>
+  <text x="590" y="68" text-anchor="middle" font-weight="bold">Client (curl / browser)</text>
+  <text x="590" y="85" text-anchor="middle" font-size="11">REST, JSON over HTTP</text>
+  <line x1="590" y1="94" x2="590" y2="138" stroke="#333" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="598" y="122" font-size="11">POST /api/orders</text>
+
+  <!-- Kafka -->
+  <rect x="30" y="140" width="260" height="520" rx="10" fill="#fdf2e9" stroke="#d35400" stroke-width="2"/>
+  <text x="160" y="164" text-anchor="middle" font-weight="bold" font-size="14">Apache Kafka 3.9 cluster</text>
+  <text x="160" y="181" text-anchor="middle" font-size="11">KRaft mode = Raft consensus, no ZooKeeper</text>
+  <rect x="50" y="195" width="68" height="40" rx="5" fill="#fff" stroke="#d35400"/>
+  <text x="84" y="213" text-anchor="middle" font-size="11">kafka-1</text><text x="84" y="227" text-anchor="middle" font-size="10">:9092</text>
+  <rect x="126" y="195" width="68" height="40" rx="5" fill="#fff" stroke="#d35400"/>
+  <text x="160" y="213" text-anchor="middle" font-size="11">kafka-2</text><text x="160" y="227" text-anchor="middle" font-size="10">:9094</text>
+  <rect x="202" y="195" width="68" height="40" rx="5" fill="#fff" stroke="#d35400"/>
+  <text x="236" y="213" text-anchor="middle" font-size="11">kafka-3</text><text x="236" y="227" text-anchor="middle" font-size="10">:9096</text>
+  <text x="160" y="252" text-anchor="middle" font-size="10">each node = broker + controller (voter)</text>
+
+  <rect x="48" y="270" width="224" height="88" rx="6" fill="#fff" stroke="#999"/>
+  <text x="58" y="290" font-weight="bold">orders.events</text>
+  <text x="58" y="307" font-size="11">P0 | P1 | P2   key = orderId</text>
+  <text x="58" y="323" font-size="11">replication factor 3</text>
+  <text x="58" y="339" font-size="11">min.insync.replicas 2, acks=all</text>
+
+  <rect x="48" y="372" width="224" height="88" rx="6" fill="#fff" stroke="#999"/>
+  <text x="58" y="392" font-weight="bold">inventory.events</text>
+  <text x="58" y="409" font-size="11">P0 | P1 | P2   key = orderId</text>
+  <text x="58" y="425" font-size="11">replication factor 3</text>
+  <text x="58" y="441" font-size="11">min.insync.replicas 2, acks=all</text>
+
+  <rect x="48" y="474" width="224" height="52" rx="6" fill="#fff" stroke="#c0392b" stroke-dasharray="4 3"/>
+  <text x="58" y="494" font-weight="bold" fill="#c0392b">*.DLT dead-letter topics</text>
+  <text x="58" y="512" font-size="11">poison messages after 3 retries</text>
+
+  <rect x="48" y="540" width="224" height="104" rx="6" fill="#fff" stroke="#999"/>
+  <text x="58" y="559" font-weight="bold">Consumer groups</text>
+  <text x="58" y="577" font-size="11">inventory-service    → orders.events</text>
+  <text x="58" y="594" font-size="11">notification-service → orders.events</text>
+  <text x="58" y="611" font-size="11">order-service        → inventory.events</text>
+  <text x="58" y="630" font-size="10" fill="#555">kafka-ui on :8090 to inspect</text>
+
+  <!-- Services -->
+  <rect x="450" y="140" width="280" height="140" rx="10" fill="#eaf2f8" stroke="#2471a3" stroke-width="2"/>
+  <text x="590" y="163" text-anchor="middle" font-weight="bold" font-size="14">order-service :8081</text>
+  <text x="462" y="185" font-size="11">• REST API, saga steps 1 and 3</text>
+  <text x="462" y="202" font-size="11">• writes order + outbox in one ACID tx</text>
+  <text x="462" y="219" font-size="11">• OutboxRelay → Kafka (at-least-once)</text>
+  <text x="462" y="236" font-size="11">• idempotent consumer (processed_events)</text>
+  <text x="462" y="253" font-size="11">• read/write routing: leader / follower</text>
+  <text x="462" y="270" font-size="11">• guarded state machine PENDING→…</text>
+
+  <rect x="450" y="330" width="280" height="140" rx="10" fill="#eaf2f8" stroke="#2471a3" stroke-width="2"/>
+  <text x="590" y="353" text-anchor="middle" font-weight="bold" font-size="14">inventory-service :8082</text>
+  <text x="462" y="375" font-size="11">• saga step 2: reserve stock</text>
+  <text x="462" y="392" font-size="11">• SELECT … FOR UPDATE (pessimistic)</text>
+  <text x="462" y="409" font-size="11">• version check → HTTP 409 (optimistic)</text>
+  <text x="462" y="426" font-size="11">• all-or-nothing reservation + outbox</text>
+  <text x="462" y="443" font-size="11">• idempotent consumer</text>
+  <text x="462" y="460" font-size="11">• owns prices → computes order total</text>
+
+  <rect x="450" y="520" width="280" height="110" rx="10" fill="#eaf2f8" stroke="#2471a3" stroke-width="2"/>
+  <text x="590" y="543" text-anchor="middle" font-weight="bold" font-size="14">notification-service :8083</text>
+  <text x="462" y="565" font-size="11">• stateless consumer (no database)</text>
+  <text x="462" y="582" font-size="11">• "sends e-mail" on confirmed/rejected</text>
+  <text x="462" y="599" font-size="11">• scale out: 2nd instance → rebalance</text>
+  <text x="462" y="616" font-size="11">• GET /api/notifications</text>
+
+  <!-- Kafka <-> services -->
+  <line x1="450" y1="185" x2="292" y2="290" stroke="#d35400" stroke-width="1.6" marker-end="url(#a)"/>
+  <text x="298" y="152" font-size="10.5" fill="#a04000">publish OrderCreated,</text>
+  <text x="298" y="165" font-size="10.5" fill="#a04000">OrderConfirmed, OrderRejected</text>
+  <line x1="292" y1="400" x2="450" y2="250" stroke="#d35400" stroke-width="1.6" marker-end="url(#a)"/>
+  <text x="318" y="300" font-size="10.5" fill="#a04000">consume StockReserved /</text>
+  <text x="318" y="313" font-size="10.5" fill="#a04000">StockRejected</text>
+  <line x1="292" y1="320" x2="450" y2="370" stroke="#d35400" stroke-width="1.6" marker-end="url(#a)"/>
+  <text x="330" y="355" font-size="10.5" fill="#a04000">consume OrderCreated</text>
+  <line x1="450" y1="430" x2="292" y2="430" stroke="#d35400" stroke-width="1.6" marker-end="url(#a)"/>
+  <text x="300" y="447" font-size="10.5" fill="#a04000">publish StockReserved/Rejected</text>
+  <line x1="292" y1="340" x2="450" y2="560" stroke="#d35400" stroke-width="1.6" marker-end="url(#a)"/>
+  <text x="318" y="540" font-size="10.5" fill="#a04000">consume OrderConfirmed /</text>
+  <text x="318" y="553" font-size="10.5" fill="#a04000">OrderRejected</text>
+
+  <!-- PostgreSQL -->
+  <rect x="830" y="140" width="265" height="290" rx="10" fill="#e9f7ef" stroke="#1e8449" stroke-width="2"/>
+  <text x="962" y="163" text-anchor="middle" font-weight="bold" font-size="14">PostgreSQL 16 PRIMARY</text>
+  <text x="962" y="180" text-anchor="middle" font-size="11">leader, read/write  :15432</text>
+  <rect x="845" y="192" width="235" height="112" rx="6" fill="#fff" stroke="#1e8449"/>
+  <text x="855" y="211" font-weight="bold">orders_db</text>
+  <text x="855" y="228" font-size="11">orders  PARTITION BY HASH(id) ×4</text>
+  <text x="855" y="244" font-size="11">order_items  HASH(order_id) ×4</text>
+  <text x="855" y="260" font-size="11">idx (customer_id, created_at)</text>
+  <text x="855" y="276" font-size="11">outbox</text>
+  <text x="855" y="292" font-size="11">processed_events</text>
+  <rect x="845" y="314" width="235" height="104" rx="6" fill="#fff" stroke="#1e8449"/>
+  <text x="855" y="333" font-weight="bold">inventory_db</text>
+  <text x="855" y="350" font-size="11">products (stock ≥ 0 CHECK, version)</text>
+  <text x="855" y="366" font-size="11">stock_reservations</text>
+  <text x="855" y="382" font-size="11">outbox</text>
+  <text x="855" y="398" font-size="11">processed_events</text>
+
+  <rect x="830" y="520" width="265" height="110" rx="10" fill="#e9f7ef" stroke="#1e8449" stroke-width="2" stroke-dasharray="6 3"/>
+  <text x="962" y="545" text-anchor="middle" font-weight="bold" font-size="14">PostgreSQL 16 REPLICA</text>
+  <text x="962" y="563" text-anchor="middle" font-size="11">follower, hot standby, read-only  :15433</text>
+  <text x="962" y="583" text-anchor="middle" font-size="11">full physical copy (both databases)</text>
+  <text x="962" y="601" text-anchor="middle" font-size="11">bootstrapped with pg_basebackup</text>
+
+  <line x1="962" y1="430" x2="962" y2="518" stroke="#1e8449" stroke-width="2.2" marker-end="url(#g)"/>
+  <text x="970" y="470" font-size="11" fill="#1e8449" font-weight="bold">WAL streaming</text>
+  <text x="970" y="485" font-size="11" fill="#1e8449">asynchronous replication</text>
+
+  <!-- services <-> DB -->
+  <line x1="730" y1="215" x2="843" y2="230" stroke="#333" stroke-width="1.6" marker-end="url(#a)"/>
+  <text x="738" y="205" font-size="10.5">writes (SQL tx)</text>
+  <line x1="730" y1="400" x2="843" y2="360" stroke="#333" stroke-width="1.6" marker-end="url(#a)"/>
+  <text x="738" y="410" font-size="10.5">SQL tx, row locks</text>
+  <path d="M730,265 C790,330 790,470 828,560" fill="none" stroke="#2471a3" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#a)"/>
+  <text x="742" y="500" font-size="10.5" fill="#2471a3">reads</text>
+  <text x="742" y="513" font-size="10.5" fill="#2471a3">readOnly=true</text>
+
+  <!-- Legend -->
+  <rect x="30" y="680" width="1065" height="92" rx="8" fill="#fbfcfc" stroke="#ccc"/>
+  <text x="45" y="700" font-weight="bold">Flow (saga, choreography):</text>
+  <text x="45" y="718" font-size="11.5">1) POST /orders → order PENDING + OrderCreated (same tx, outbox)  2) inventory locks rows, reserves stock → StockReserved | StockRejected</text>
+  <text x="45" y="735" font-size="11.5">3) order → CONFIRMED | REJECTED + OrderConfirmed | OrderRejected  4) notification-service informs the customer.</text>
+  <text x="45" y="755" font-size="11.5">Encoding: JSON envelope {eventId, eventType, schemaVersion, aggregateId, occurredAt, payload}, UTF-8, Kafka key = orderId → same partition → per-order ordering.</text>
+</svg>

@@ -1,0 +1,40 @@
+server:
+  error:
+    include-message: always
+  port: 8081
+
+spring:
+  application:
+    name: order-service
+  kafka:
+    bootstrap-servers: localhost:9092,localhost:9094,localhost:9096
+    producer:
+      acks: all                       # wait for all in-sync replicas (min.insync.replicas=2)
+      properties:
+        enable.idempotence: true      # broker de-duplicates producer retries
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false       # Spring commits after the listener succeeded
+    listener:
+      ack-mode: record
+      concurrency: 3                  # one consumer thread per partition
+
+# Leader (primary) / follower (replica) – see DataSourceConfig
+app:
+  datasource:
+    primary:
+      url: jdbc:postgresql://localhost:15432/orders_db
+    replica:
+      url: jdbc:postgresql://localhost:15433/orders_db
+    username: shopflow
+    password: shopflow
+
+shopflow:
+  outbox:
+    poll-ms: 300
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

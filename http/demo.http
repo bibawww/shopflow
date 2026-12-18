@@ -1,0 +1,46 @@
+### Products (inventory-service)
+GET http://localhost:8082/api/products
+
+### Place an order (order-service) -> 202 PENDING
+POST http://localhost:8081/api/orders
+Content-Type: application/json
+
+{"customerId": "alice", "items": [{"sku": "SKU-LAPTOP", "quantity": 1}, {"sku": "SKU-MOUSE", "quantity": 2}]}
+
+> {% client.global.set("orderId", response.body.orderId); %}
+
+### Read the order from the REPLICA (eventual consistency)
+GET http://localhost:8081/api/orders/{{orderId}}
+
+### Read the order from the PRIMARY (read-your-writes)
+GET http://localhost:8081/api/orders/{{orderId}}?consistency=strong
+
+### Order that will be rejected (not enough stock)
+POST http://localhost:8081/api/orders
+Content-Type: application/json
+
+{"customerId": "bob", "items": [{"sku": "SKU-PHONE", "quantity": 999}]}
+
+### Orders of a customer (uses index idx_orders_customer, scans all 4 partitions)
+GET http://localhost:8081/api/orders?customerId=alice
+
+### Aggregation query (GROUP BY status)
+GET http://localhost:8081/api/orders/stats
+
+### Rows per hash partition
+GET http://localhost:8081/api/admin/partitions
+
+### Replication status seen by the leader (pg_stat_replication)
+GET http://localhost:8081/api/admin/replication
+
+### Stock reservations made for the order
+GET http://localhost:8082/api/reservations/{{orderId}}
+
+### Optimistic locking: send a stale expectedVersion -> 409 Conflict
+PUT http://localhost:8082/api/products/SKU-HEADSET/stock
+Content-Type: application/json
+
+{"stock": 70, "expectedVersion": 0}
+
+### Notifications "sent" by notification-service
+GET http://localhost:8083/api/notifications

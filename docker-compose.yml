@@ -1,0 +1,153 @@
+# ShopFlow infrastructure
+#   docker compose up -d                 -> infra only (run services from IntelliJ)
+#   docker compose --profile apps up -d  -> infra + all 3 services in containers (build jars first: mvn package)
+name: shopflow
+
+x-kafka-common: &kafka-common
+  image: apache/kafka:3.9.0
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 > /dev/null 2>&1"]
+    interval: 10s
+    timeout: 10s
+    retries: 12
+
+x-kafka-env: &kafka-env
+  KAFKA_PROCESS_ROLES: broker,controller            # combined mode: every node is broker + Raft voter
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:29093,2@kafka-2:29093,3@kafka-3:29093
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+  CLUSTER_ID: 5L6g3nShT-eMCtK--X86sw
+  KAFKA_NUM_PARTITIONS: 3
+  KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+  KAFKA_MIN_INSYNC_REPLICAS: 2
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+  KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+  KAFKA_HEAP_OPTS: "-Xmx384m -Xms256m"
+
+services:
+  # ---------------- PostgreSQL: single-leader, asynchronous streaming replication ----------------
+  postgres-primary:
+    image: postgres:16
+    container_name: postgres-primary
+    environment:
+      POSTGRES_USER: shopflow
+      POSTGRES_PASSWORD: shopflow
+      POSTGRES_DB: shopflow
+    command: >
+      postgres -c wal_level=replica -c max_wal_senders=10 -c max_replication_slots=10
+               -c hot_standby=on -c wal_keep_size=256MB
+    ports: ["15432:5432"]
+    volumes:
+      - ./db:/docker-entrypoint-initdb.d:ro
+      - pg-primary-data:/var/lib/postgresql/data
+    healthcheck:
+      # TCP check: during init the temporary server listens only on a unix socket,
+      # so this turns healthy only after all init scripts have finished.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U shopflow -d shopflow"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  postgres-replica:
+    image: postgres:16
+    container_name: postgres-replica
+    user: postgres
+    environment:
+      PGPASSWORD: replicator_pass
+    entrypoint: ["/bin/bash", "/replica-entrypoint.sh"]
+    ports: ["15433:5432"]
+    volumes:
+      - ./scripts/replica-entrypoint.sh:/replica-entrypoint.sh:ro
+      - pg-replica-data:/var/lib/postgresql/data
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U shopflow -d shopflow"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # ---------------- Kafka: 3 brokers, KRaft (Raft consensus, no ZooKeeper) ----------------
+  kafka-1:
+    <<: *kafka-common
+    container_name: kafka-1
+    hostname: kafka-1
+    ports: ["9092:9092"]
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTENERS: INTERNAL://:29092,CONTROLLER://:29093,EXTERNAL://:9092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-1:29092,EXTERNAL://localhost:9092
+
+  kafka-2:
+    <<: *kafka-common
+    container_name: kafka-2
+    hostname: kafka-2
+    ports: ["9094:9094"]
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 2
+      KAFKA_LISTENERS: INTERNAL://:29092,CONTROLLER://:29093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-2:29092,EXTERNAL://localhost:9094
+
+  kafka-3:
+    <<: *kafka-common
+    container_name: kafka-3
+    hostname: kafka-3
+    ports: ["9096:9096"]
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 3
+      KAFKA_LISTENERS: INTERNAL://:29092,CONTROLLER://:29093,EXTERNAL://:9096
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-3:29092,EXTERNAL://localhost:9096
+
+  kafka-ui:
+    image: kafbat/kafka-ui:latest
+    container_name: kafka-ui
+    ports: ["8090:8080"]
+    environment:
+      KAFKA_CLUSTERS_0_NAME: shopflow
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-1:29092,kafka-2:29092,kafka-3:29092
+    depends_on: [kafka-1, kafka-2, kafka-3]
+
+  # ---------------- Application services (optional profile) ----------------
+  order-service:
+    profiles: ["apps"]
+    build: ./order-service
+    ports: ["8081:8081"]
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka-1:29092,kafka-2:29092,kafka-3:29092
+      APP_DATASOURCE_PRIMARY_URL: jdbc:postgresql://postgres-primary:5432/orders_db
+      APP_DATASOURCE_REPLICA_URL: jdbc:postgresql://postgres-replica:5432/orders_db
+    depends_on:
+      postgres-replica: { condition: service_healthy }
+      kafka-1: { condition: service_healthy }
+
+  inventory-service:
+    profiles: ["apps"]
+    build: ./inventory-service
+    ports: ["8082:8082"]
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka-1:29092,kafka-2:29092,kafka-3:29092
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-primary:5432/inventory_db
+    depends_on:
+      postgres-primary: { condition: service_healthy }
+      kafka-1: { condition: service_healthy }
+
+  notification-service:
+    profiles: ["apps"]
+    build: ./notification-service
+    ports: ["8083:8083"]
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka-1:29092,kafka-2:29092,kafka-3:29092
+    depends_on:
+      kafka-1: { condition: service_healthy }
+
+volumes:
+  pg-primary-data:
+  pg-replica-data:
